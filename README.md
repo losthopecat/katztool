@@ -1,5 +1,7 @@
 # katztool
 
+just another addon manager
+
 Addon updater for OctoWoW (1.12) on Linux. Addons are updated straight from their Git repos.
 
 ## Install (Fedora KDE)
