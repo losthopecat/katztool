@@ -16,6 +16,7 @@ Keep this folder where it is: the menu entry points here.
 
 - Checks every Git addon at once and shows what is new
 - Updates one or all, and can roll back the last update
+- **Ignore update** skips one version of an addon; it shows up again when a newer one comes out
 - **Browse addons**: searchable list of 1.12 addons, with one-click install
 - Installs from a GitHub, GitLab, Codeberg or other Git link, including repos that hold several addons
 - Links a manually installed addon to its repo so it can be updated
@@ -43,6 +44,7 @@ The addon list is `catalog.json`. Add your own entries there; `folders` are the 
     katztool export FILE | import FILE
     katztool backup | backups | restore BACKUP
     katztool notifications on|off
+    katztool ignore NAME | unignore NAME
     katztool rollback NAME
     katztool remove NAME
 

@@ -79,6 +79,19 @@ class Tests(Base):
         self.assertEqual(lua.read_text(), "1")
         self.assertEqual(self.one().status, k.UPDATE)
 
+    def test_ignore_update(self):
+        r = self.repo("Foo", {"Foo.toc": TOC, "a.lua": "1"})
+        self.m.install(str(r))
+        self.commit(r, {"a.lua": "2"}, "second")
+        self.assertEqual(self.m.ignore(self.one()).status, k.IGNORED)
+        e = self.one()  # still ignored after a fresh scan and fetch
+        self.assertEqual(e.status, k.IGNORED)
+        self.assertEqual(k.update_many(self.m, [e]), ([], []))
+        self.assertEqual(self.m.ignore(e, False).status, k.UPDATE)
+        self.m.ignore(e)
+        self.commit(r, {"a.lua": "3"}, "third")
+        self.assertEqual(self.one().status, k.UPDATE)
+
     def test_local_edits_kept(self):
         r = self.repo("Foo", {"Foo.toc": TOC, "a.lua": "1"})
         self.m.install(str(r))

@@ -18,6 +18,7 @@ from pathlib import Path
 
 INTERFACE = "11200"
 PREVIOUS = "refs/katztool/previous"  # the commit to go back to on rollback
+IGNORED_REF = "refs/katztool/ignored"  # the upstream commit the user chose to skip
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "katztool/config.json"
 
 # Entry.status values
@@ -26,8 +27,10 @@ CURRENT = "Up to date"
 UPDATE = "Update available"
 MODIFIED = "Update blocked: local edits"
 DIVERGED = "Update blocked: history differs"
+IGNORED = "Update ignored"
 UNTRACKED = "Not linked to Git"
 ERROR = "Error"
+PENDING = (UPDATE, MODIFIED, DIVERGED)  # there is a newer version
 
 
 class KatzError(Exception):
@@ -232,8 +235,11 @@ class Manager:
             e.status, e.detail = ERROR, str(err)
 
     def _previous(self, e):
+        return self._ref(e, PREVIOUS)
+
+    def _ref(self, e, ref):
         try:
-            return git("rev-parse", "--verify", "--quiet", PREVIOUS, cwd=e.repo)
+            return git("rev-parse", "--verify", "--quiet", ref, cwd=e.repo)
         except KatzError:
             return None
 
@@ -242,7 +248,7 @@ class Manager:
 
     # -- checking
 
-    def check(self, e):
+    def check(self, e, fetch=True):
         """Fetch and set e.status. Does not change the addon's files."""
         if not e.repo:
             return e
@@ -252,7 +258,8 @@ class Manager:
                 git("rev-parse", "--abbrev-ref", "@{u}", cwd=e.repo)
             except KatzError:
                 raise KatzError("This repo does not follow a remote branch.") from None
-            git("fetch", "--quiet", "--prune", cwd=e.repo, timeout=180)
+            if fetch:
+                git("fetch", "--quiet", "--prune", cwd=e.repo, timeout=180)
             ahead, behind = map(int, git("rev-list", "--left-right", "--count",
                                          "HEAD...@{u}", cwd=e.repo).split())
             if not behind:
@@ -262,6 +269,10 @@ class Manager:
                 return e
             e.changes = git("log", "--format=%cs  %s", "-n", "50", "HEAD..@{u}",
                             cwd=e.repo).splitlines()
+            if self._ref(e, IGNORED_REF) == git("rev-parse", "@{u}", cwd=e.repo):
+                e.status = IGNORED
+                e.detail = "You ignored this update. You will be told when a newer one comes out."
+                return e
             e.status = DIVERGED if ahead else MODIFIED if self._dirty(e) else UPDATE
         except KatzError as err:
             e.status, e.detail = ERROR, str(err)
@@ -273,6 +284,16 @@ class Manager:
             for n, e in enumerate(pool.map(self.check, todo), 1):
                 progress(f"Checked {n} of {len(todo)}: {e.name}")
         return entries
+
+    def ignore(self, e, on=True):
+        """Skip the update last fetched for e, or stop skipping it. Newer ones still show."""
+        if not e.repo:
+            raise KatzError(f"{e.name} is not linked to Git.")
+        if on:
+            git("update-ref", IGNORED_REF, "@{u}", cwd=e.repo)
+        else:
+            git("update-ref", "-d", IGNORED_REF, cwd=e.repo)
+        return self.check(e, fetch=False)
 
     # -- changing
 
@@ -443,6 +464,8 @@ def main(argv=None):
     p = sub.add_parser("add", help="install addons by name from the addon list, or from a Git link")
     p.add_argument("what", nargs="+", metavar="NAME_OR_LINK")
     p.add_argument("--replace", action="store_true", help="back up and replace an existing folder")
+    sub.add_parser("ignore", help="skip the current update of addons").add_argument("names", nargs="+")
+    sub.add_parser("unignore", help="stop skipping an update").add_argument("names", nargs="+")
     sub.add_parser("rollback", help="undo the last update").add_argument("names", nargs="+")
     sub.add_parser("remove", help="move addons to the backups folder").add_argument("names", nargs="+")
     sub.add_parser("browse", help="search the addon list").add_argument("words", nargs="*")
@@ -530,13 +553,20 @@ def main(argv=None):
                 getattr(m, a.cmd)(e)
                 print(f"{a.cmd}: {e.name} done")
             return 0
+        if a.cmd in ("ignore", "unignore"):
+            m.check_all(entries)
+            for e in entries:
+                if e.status in (PENDING if a.cmd == "ignore" else (IGNORED,)):
+                    m.ignore(e, a.cmd == "ignore")
+                print(f"{e.name}: {e.status}" + (f" ({e.detail})" if e.detail else ""))
+            return 1 if any(e.status == ERROR for e in entries) else 0
         if a.cmd in ("check", "update"):
             m.check_all(entries)
         errors = []
         if a.cmd == "update":
             done, errors = update_many(m, entries)
             print("Updated: " + (", ".join(done) or "nothing"))
-            entries = [e for e in entries if e.status in (MODIFIED, DIVERGED, ERROR)]
+            entries = [e for e in entries if e.status in (MODIFIED, DIVERGED, IGNORED, ERROR)]
         for e in entries:
             print(f"{e.name:<28} {e.version:<12} {e.status}" + (f" ({e.detail})" if e.detail else ""))
         print(*errors, sep="\n", end="\n" if errors else "", file=sys.stderr)

@@ -15,6 +15,7 @@ import katztool as k
 ICONS = {
     k.CURRENT: "emblem-ok-symbolic", k.UPDATE: "update-none", k.MODIFIED: "emblem-warning",
     k.DIVERGED: "emblem-warning", k.ERROR: "emblem-error",
+    k.IGNORED: "notifications-disabled",
 }
 
 
@@ -142,6 +143,7 @@ class Window(QMainWindow):
         self.all_btn = self.button("Update all", "system-software-update", self.update_all)
         self.add_btn = self.button("Add from link…", "list-add", self.add)
         self.update_btn = self.button("Update", "download", self.update_selected)
+        self.ignore_btn = self.button("Ignore update", "notifications-disabled", self.toggle_ignore)
         self.back_btn = self.button("Roll back", "edit-undo", self.rollback)
         self.link_btn = self.button("Link to Git…", "insert-link", self.link)
         self.open_btn = self.button("Open folder", "document-open-folder", self.open_folder)
@@ -166,7 +168,7 @@ class Window(QMainWindow):
             main_row.addWidget(b)
         main_row.addStretch()
         row.addWidget(QLabel("Selected:"))
-        for b in (self.update_btn, self.back_btn, self.link_btn, self.open_btn, self.remove_btn):
+        for b in (self.update_btn, self.ignore_btn, self.back_btn, self.link_btn, self.open_btn, self.remove_btn):
             row.addWidget(b)
         row.addStretch()
 
@@ -283,8 +285,10 @@ class Window(QMainWindow):
         for b in (self.add_btn, self.browse_btn, self.more_btn):
             b.setEnabled(ready)
         self.all_btn.setEnabled(ready and updates > 0)
-        self.update_btn.setEnabled(ready and any(
-            e.status in (k.UPDATE, k.MODIFIED, k.DIVERGED) for e in sel))
+        self.update_btn.setEnabled(ready and any(e.status in k.PENDING for e in sel))
+        pending, ignored = (any(e.status in s for e in sel) for s in (k.PENDING, (k.IGNORED,)))
+        self.ignore_btn.setText("Stop ignoring" if ignored and not pending else "Ignore update")
+        self.ignore_btn.setEnabled(ready and (pending or ignored))
         self.back_btn.setEnabled(ready and any(e.can_rollback for e in sel))
         self.link_btn.setEnabled(ready and len(sel) == 1 and sel[0].repo is None)
         self.open_btn.setEnabled(len(sel) == 1)
@@ -349,6 +353,21 @@ class Window(QMainWindow):
                     errors.append(f"{e.name}: {err}")
             return done, errors
         self.start("Updating…", work, self.after_update)
+
+    def toggle_ignore(self):
+        """Ignore the selected updates, or stop ignoring if all of them already are."""
+        sel = self.selected()
+        todo = [e for e in sel if e.status in k.PENDING]
+        on = bool(todo)
+        todo = todo or [e for e in sel if e.status == k.IGNORED]
+
+        def done(_):
+            self.fill()
+            self.statusBar().showMessage(
+                f"Ignored {len(todo)} update(s). Newer versions will still show up." if on
+                else f"No longer ignoring {len(todo)} update(s).")
+        m = self.manager
+        self.start("Saving…", lambda _: [m.ignore(e, on) for e in todo], done)
 
     def rollback(self):
         m, sel = self.manager, [e for e in self.selected() if e.can_rollback]
