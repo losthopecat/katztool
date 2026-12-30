@@ -2,9 +2,9 @@
 
 just another addon manager
 
-Addon updater for OctoWoW (1.12) on Linux. Addons are updated straight from their Git repos.
+Addon updater for OctoWoW (1.12) on Linux. Addons are updated straight from their Git repos. Does not track updates for anything not pulled from a git repo.
 
-## Install (Fedora KDE)
+## Install (DNF)
 
     sudo dnf install git python3-pyqt6
     ./install.sh
