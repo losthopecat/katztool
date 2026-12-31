@@ -52,3 +52,5 @@ The addon list is `catalog.json`. Add your own entries there; `folders` are the 
 
     python3 tests/test_katztool.py
     python3 tests/test_extras.py
+
+AI assistance was used to create this.
